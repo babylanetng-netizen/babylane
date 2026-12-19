@@ -202,7 +202,7 @@ function toast(msg, type) {
 }
 var pending = 0;
 function busy(on) { pending += on ? 1 : -1; if (pending < 0) { pending = 0; } $('prog').style.width = pending ? '70%' : '100%'; if (!pending) { setTimeout(function () { if (!pending) { $('prog').style.width = '0'; } }, 300); } }
-var GAS_URL = "https://script.google.com/macros/s/AKfycbyYplmMFCKaCosK_9cMaJTMlHoWcW-8mHizJrnJV8jGREB8rxrqgN2W6nYnGBJSf3pJ/exec";
+var GAS_URL = "https://script.google.com/macros/s/AKfycbw-v3ddxavfJhySAtcx24xPblS_jOGrYF6AWyjI8ztV3F2nNbXQpLTXP3LOsHZb30_2/exec";
 var IS_GAS = (typeof google !== 'undefined' && google.script && google.script.run);
 function gasPost(body) {
   return fetch(GAS_URL, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.text(); }).then(function (t) {
