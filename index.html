@@ -367,9 +367,13 @@ var GAS_URL = "https://script.google.com/macros/s/AKfycbyYplmMFCKaCosK_9cMaJTMlH
     if(window.google&&google.script&&google.script.run){
       google.script.run.withSuccessHandler(function(d){try{done(d)}catch(e){onErr(e)}}).withFailureHandler(onErr).getPublicData();
     }else{
-      fetch(GAS_URL+'?action=public&_='+Date.now())
-        .then(function(r){return r.text()})
-        .then(function(t){var d;try{d=JSON.parse(t)}catch(e){throw new Error('Server did not return data. Re-deploy the Apps Script as a New version (Anyone can access).')}done(d)})
+      var parse=function(t){var d;try{d=JSON.parse(t)}catch(e){throw new Error('Server did not return data. Re-deploy the Apps Script as a New version (Who has access: Anyone).')}return d};
+      // 1) POST (same route the admin login uses)  2) fall back to GET
+      fetch(GAS_URL,{method:'POST',body:JSON.stringify({action:'getPublicData'})})
+        .then(function(r){return r.text()}).then(function(t){done(parse(t))})
+        .catch(function(){
+          return fetch(GAS_URL+'?action=public').then(function(r){return r.text()}).then(function(t){done(parse(t))});
+        })
         .catch(onErr);
     }
   }
