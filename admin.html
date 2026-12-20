@@ -478,7 +478,7 @@ V.pos = function () {
     $('posClr').onclick = function () { $('posQ').value = ''; drawPosList(); $('posQ').focus(); };
     $('posPhone').onclick = function () { if (ST.phoneOn) { ST.phoneOn = false; stopPhone(); paintPhoneBtn(); toast('Phone scanner turned off', 'ok'); } else { ST.phoneAfter = null; startPhone(); toast('Phone scanner is ON. Scan with your phone now.', 'ok'); } };
     paintPhoneBtn(); if (ST.phoneOn) { startPhone(); }
-    $('posCam').onclick = function () { cameraScan(function (code) { var it = ST.items.filter(function (i) { return i.sku.toLowerCase() === String(code).trim().toLowerCase(); })[0]; if (it) { addToCart(it.sku); return '\u2714 ' + it.name + ' (' + it.color + '/' + it.size + ')'; } return 'Not found: ' + code; }, function () { var n = 0, t = 0; ST.cart.forEach(function (c) { n += c.qty; t += c.qty * c.price; }); return 'Cart: ' + n + ' pcs \u00B7 ' + money(t); }); };
+    $('posCam').onclick = function () { cameraScan(function (code) { var it = ST.items.filter(function (i) { return i.sku.toLowerCase() === String(code).trim().toLowerCase(); })[0]; if (it) { addToCart(it.sku); return '\u2714 ' + it.name + ' (' + it.color + '/' + it.size + ')'; } return 'Not found: ' + code; }, function () { var n = 0, t = 0; ST.cart.forEach(function (c) { n += c.qty; t += c.qty * c.price; }); return 'Cart: ' + n + ' pcs \u00B7 ' + money(t); }, '<b>This adds items to THIS phone\'s cart only.</b><br>To send scans to the computer\'s New Sale, <a href="#" data-hint style="color:var(--pink-d);font-weight:800">open Phone Scanner &rarr;</a>', function () { go('scanner'); }); };
     $('posList').addEventListener('click', function (e) { var b = e.target.closest('[data-add]'); if (b) { addToCart(b.getAttribute('data-add')); } });
     $('cFind').onclick = lookupCustomer;
     $('cPhone').addEventListener('keydown', function (e) { if (e.key === 'Enter') { lookupCustomer(); } });
@@ -639,9 +639,8 @@ function paintPhoneBtn() { var b = $('posPhone'); if (!b) { return; } b.classNam
 function startPhone() { stopPhone(); ST.phoneOn = true; paintPhoneBtn(); phoneTick(); }
 function phoneTick() {
   if (!ST.phoneOn || ST.view !== 'pos' || !$('posQ')) { return; }
-  var again = function () { if (ST.phoneOn && ST.view === 'pos') { ST.phoneTimer = setTimeout(phoneTick, document.hidden ? 4000 : 1800); } };
-  if (document.hidden) { again(); return; }
-  quietCall('pullScans', { after: ST.phoneAfter === undefined ? null : ST.phoneAfter }).then(function (r) {
+  var again = function () { if (ST.phoneOn && ST.view === 'pos') { ST.phoneTimer = setTimeout(phoneTick, document.hidden ? 3000 : 1800); } };
+    quietCall('pullScans', { after: ST.phoneAfter === undefined ? null : ST.phoneAfter }).then(function (r) {
     if (ST.phoneAfter === undefined || ST.phoneAfter === null || r.last < ST.phoneAfter) { ST.phoneAfter = r.last; return; }
     r.scans.forEach(function (sc) { if (r.now - sc.t < 90000) { phoneScanIn(sc.sku); } });
     ST.phoneAfter = Math.max(ST.phoneAfter, r.last);
@@ -665,7 +664,7 @@ V.scanner = function () {
         var it = ST.items.filter(function (i) { return i.sku.toLowerCase() === String(code).trim().toLowerCase(); })[0];
         if (!it) { return 'Not found: ' + code; }
         var rec = { name: it.name, color: it.color, size: it.size, t: new Date().toTimeString().slice(0, 5), ok: false }; ST.sentLog.unshift(rec); ST.sentLog = ST.sentLog.slice(0, 30);
-        quietCall('pushScan', { sku: it.sku }).then(function () { rec.ok = true; var m = document.getElementById('scMsg'); if (m && m.textContent.indexOf(it.name) >= 0) { m.textContent = '\u2714 Sent: ' + it.name + ' (' + it.color + '/' + it.size + ')'; } if ($('scLog')) { paint(); } })
+        quietCall('pushScan', { sku: it.sku }).then(function (r) { rec.ok = true; var m = document.getElementById('scMsg'); if (m && m.textContent.indexOf(it.name) >= 0) { if (r && r.listening === false) { m.textContent = '\u26A0 Sent, but NO computer is listening. On the computer: New Sale \u2192 Phone scanner: ON'; m.style.color = 'var(--pink-d)'; } else { m.textContent = '\u2714 Sent to computer: ' + it.name + ' (' + it.color + '/' + it.size + ')'; } } if ($('scLog')) { paint(); } })
           .catch(function (e) { var m = document.getElementById('scMsg'); if (m) { m.textContent = 'Could not send: ' + e.message; m.style.color = 'var(--pink-d)'; } });
         return '\u23F3 Sending: ' + it.name + ' (' + it.color + '/' + it.size + ')';
       }, function () { return 'Sent so far: ' + ST.sentLog.length; });
@@ -754,16 +753,18 @@ function loadJsQR() {
   });
 }
 /** Opens the phone camera and calls onCode(text) for every QR scanned. onCode may return a message to show. */
-function cameraScan(onCode, summary) {
+function cameraScan(onCode, summary, hintHtml, onHint) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     toast('Camera is not available. Open this page in Chrome (https) or use a USB scanner.', 'err'); return;
   }
   var ov = openModal('Scan QR with camera', '<div class="scanbox"><video id="scVid" playsinline muted autoplay></video><div class="frame"></div></div>' +
     '<div id="scMsg" style="margin-top:10px;font-weight:800;min-height:24px">Point the camera at the sticker...</div><div id="scSum" class="muted" style="font-weight:700"></div>',
     '<button class="btn" data-c>Done</button>');
+  if (hintHtml) { var hd = document.createElement('div'); hd.style.cssText = 'margin-top:10px;padding:10px;border-radius:10px;background:var(--pink-l);font-size:13.5px'; hd.innerHTML = hintHtml; ov.querySelector('.mb').appendChild(hd); }
   var vid = ov.querySelector('#scVid'), stream = null, stop = false, last = '', lastT = 0, canvas = null;
   var cleanup = function () { stop = true; if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); } closeModal(ov); };
   ov.querySelector('[data-c]').onclick = cleanup; ov.querySelector('[data-x]').onclick = cleanup;
+  var hl = ov.querySelector('[data-hint]'); if (hl && onHint) { hl.onclick = function (e) { e.preventDefault(); cleanup(); onHint(); }; }
   var setMsg = function (t, bad) { var m = ov.querySelector('#scMsg'); if (m) { m.textContent = t; m.style.color = bad ? 'var(--pink-d)' : '#1a7f37'; } if (summary) { var x = ov.querySelector('#scSum'); if (x) { x.textContent = summary(); } } };
   var getDetector = function () {
     if ('BarcodeDetector' in window) {
