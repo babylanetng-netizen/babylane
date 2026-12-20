@@ -121,6 +121,30 @@
   .rc .c{text-align:center}.rc hr{border:0;border-top:1px dashed #000;margin:7px 0}
   .rc table{font-size:13px}.rc td,.rc th{padding:2px 0;border:0;background:none;color:#000;text-transform:none;letter-spacing:0;font-size:13px}
   .rc .t{display:flex;justify-content:space-between}.rc .b{font-weight:bold;font-size:15px}
+
+  /* logo */
+  .lbox .lgimg{width:210px;max-width:80%;height:auto;display:block;margin:0 auto 6px}
+  .side .logo img{width:100%;max-width:170px;height:auto;display:block;margin:0 auto}
+  @media(max-width:900px){.side .logo img{height:36px;width:auto;max-width:none}}
+  /* receipt logo */
+  .rc .rlogo{display:block;margin:0 auto 4px;max-width:62%;max-height:70px;filter:grayscale(1) contrast(1.35)}
+  /* QR labels */
+  .lb{box-sizing:border-box;width:var(--lw,50mm);height:var(--lh,30mm);padding:1.2mm;display:flex;align-items:center;gap:1.6mm;overflow:hidden;font-family:Arial,Helvetica,sans-serif;color:#000;background:#fff;break-inside:avoid;page-break-inside:avoid}
+  .lb svg{width:var(--qs,26mm);height:var(--qs,26mm);flex:none;display:block}
+  .lb .tx{min-width:0;flex:1;line-height:1.15;overflow:hidden}
+  .lb .sn{font-size:5.5pt;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+  .lb .nm{font-size:7.5pt;font-weight:700;max-height:2.35em;overflow:hidden}
+  .lb .vr{font-size:7pt}.lb .pr{font-size:10.5pt;font-weight:800;margin-top:.4mm}
+  .lb .cd{font-size:5pt;word-break:break-all;color:#222}
+  .lsheet{display:flex;flex-wrap:wrap;align-items:flex-start;align-content:flex-start}
+  .lsheet.a4 .lb{outline:.2mm dashed #888;outline-offset:-.2mm}
+  .lprev{background:#f3f3f3;border-radius:12px;padding:10px;display:flex;flex-wrap:wrap;gap:8px;max-height:210px;overflow:auto}
+  .lprev .lb{border:1px solid #ccc;border-radius:3px}
+  .ltab{width:100%;border-collapse:collapse;font-size:14px}.ltab td,.ltab th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+  .ltab input{width:64px;text-align:center}
+  .scanbox{position:relative;background:#000;border-radius:14px;overflow:hidden}
+  .scanbox video{width:100%;display:block;max-height:60vh}
+  .scanbox .frame{position:absolute;inset:18% 18%;border:3px solid #E91E63;border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.35)}
   #printArea{display:none}
   @media print{
     body.printing>*:not(#printArea){display:none!important}
@@ -149,7 +173,7 @@
 
 <section id="login" class="hide">
   <form class="lbox" id="lform" autocomplete="on">
-    <div class="logo-txt">Baby <span>Lane</span></div>
+    <img class="lgimg" src="logo.jpg" alt="Baby Lane" onerror="this.outerHTML='<div class=logo-txt>Baby <span>Lane</span></div>'">
     <h2>POS Dashboard</h2>
     <input type="text" id="lu" class="in" placeholder="Username" autocomplete="username" value="admin" required style="margin-bottom:10px">
     <input type="password" id="lpw" class="in" placeholder="Password" autocomplete="current-password" required>
@@ -162,7 +186,7 @@
 
 <div class="app hide" id="app">
   <aside class="side">
-    <div class="logo">Baby <span>Lane</span></div>
+    <div class="logo"><img src="logo.jpg" alt="Baby Lane" onerror="this.parentNode.innerHTML='Baby <span>Lane</span>'"></div>
     <nav id="nav"></nav>
     <div class="foot"><button id="bShop">View shop page</button><button id="bOut">Log out</button></div>
   </aside>
@@ -171,6 +195,89 @@
 
 <div id="printArea"></div>
 
+<script>
+/* Minimal QR Code generator (byte mode, error correction M, versions 1-6). Returns a 2D boolean matrix. */
+var QR = (function () {
+  var EXP = [], LOG = [];
+  (function () { var x = 1; for (var i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) { x ^= 0x11d; } } for (i = 255; i < 512; i++) { EXP[i] = EXP[i - 255]; } })();
+  function mul(a, b) { return a && b ? EXP[LOG[a] + LOG[b]] : 0; }
+  function rsGen(n) { var g = [1]; for (var i = 0; i < n; i++) { var ng = new Array(g.length + 1).fill(0); for (var j = 0; j < g.length; j++) { ng[j] ^= g[j]; ng[j + 1] ^= mul(g[j], EXP[i]); } g = ng; } return g; }
+  function rsEc(data, n) { var g = rsGen(n), r = data.concat(new Array(n).fill(0)); for (var i = 0; i < data.length; i++) { var c = r[i]; if (c) { for (var j = 0; j < g.length; j++) { r[i + j] ^= mul(g[j], c); } } } return r.slice(data.length); }
+  // [data codewords per block, ec codewords per block, blocks] for level M
+  var VER = [null, [16, 10, 1], [28, 16, 1], [44, 26, 1], [32, 18, 2], [43, 24, 2], [27, 16, 4]];
+  var ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34]];
+  function utf8(s) { var o = []; s = unescape(encodeURIComponent(s)); for (var i = 0; i < s.length; i++) { o.push(s.charCodeAt(i)); } return o; }
+  function bch(d, g) { var dig = function (x) { var n = 0; while (x) { n++; x >>>= 1; } return n; }; while (dig(d) - dig(g) >= 0) { d ^= g << (dig(d) - dig(g)); } return d; }
+  function maskFn(p, i, j) {
+    switch (p) { case 0: return (i + j) % 2 === 0; case 1: return i % 2 === 0; case 2: return j % 3 === 0; case 3: return (i + j) % 3 === 0;
+      case 4: return (Math.floor(i / 2) + Math.floor(j / 3)) % 2 === 0; case 5: return (i * j) % 2 + (i * j) % 3 === 0;
+      case 6: return ((i * j) % 2 + (i * j) % 3) % 2 === 0; default: return ((i * j) % 3 + (i + j) % 2) % 2 === 0; }
+  }
+  function build(bytes, v, mask) {
+    var n = v * 4 + 17, m = [], r, c, i;
+    for (r = 0; r < n; r++) { m.push(new Array(n).fill(null)); }
+    function finder(r0, c0) { for (var y = -1; y <= 7; y++) { for (var x = -1; x <= 7; x++) { var rr = r0 + y, cc = c0 + x; if (rr < 0 || cc < 0 || rr >= n || cc >= n) { continue; }
+      m[rr][cc] = (y >= 0 && y <= 6 && (x === 0 || x === 6)) || (x >= 0 && x <= 6 && (y === 0 || y === 6)) || (y >= 2 && y <= 4 && x >= 2 && x <= 4); } } }
+    finder(0, 0); finder(n - 7, 0); finder(0, n - 7);
+    var ap = ALIGN[v];
+    ap.forEach(function (pr) { ap.forEach(function (pc) { if (m[pr][pc] !== null) { return; } for (var y = -2; y <= 2; y++) { for (var x = -2; x <= 2; x++) { m[pr + y][pc + x] = Math.max(Math.abs(y), Math.abs(x)) !== 1; } } }); });
+    for (i = 8; i < n - 8; i++) { if (m[6][i] === null) { m[6][i] = i % 2 === 0; } if (m[i][6] === null) { m[i][6] = i % 2 === 0; } }
+    function typeInfo(test) {
+      var data = (0 << 3) | mask, bits = ((data << 10) | bch(data << 10, 0x537)) ^ 0x5412;
+      for (var k = 0; k < 15; k++) { var d = !test && ((bits >> k) & 1) === 1;
+        if (k < 6) { m[k][8] = d; } else if (k < 8) { m[k + 1][8] = d; } else { m[n - 15 + k][8] = d; }
+        if (k < 8) { m[8][n - k - 1] = d; } else if (k < 9) { m[8][15 - k - 1 + 1] = d; } else { m[8][15 - k - 1] = d; } }
+      m[n - 8][8] = true;
+    }
+    typeInfo(true);
+    var inc = -1, row = n - 1, bit = 7, byteI = 0;
+    for (c = n - 1; c > 0; c -= 2) { if (c === 6) { c--; }
+      for (;;) { for (var k = 0; k < 2; k++) { if (m[row][c - k] === null) { var dark = false; if (byteI < bytes.length) { dark = ((bytes[byteI] >>> bit) & 1) === 1; } if (maskFn(mask, row, c - k)) { dark = !dark; } m[row][c - k] = dark; bit--; if (bit === -1) { byteI++; bit = 7; } } }
+        row += inc; if (row < 0 || n <= row) { row -= inc; inc = -inc; break; } } }
+    typeInfo(false);
+    return m;
+  }
+  function penalty(m) {
+    var n = m.length, p = 0, r, c, run, dark = 0;
+    for (r = 0; r < n; r++) { run = 1; for (c = 1; c < n; c++) { if (m[r][c] === m[r][c - 1]) { run++; if (run === 5) { p += 3; } else if (run > 5) { p++; } } else { run = 1; } }
+      for (c = 0; c < n; c++) { if (m[r][c]) { dark++; } } }
+    for (c = 0; c < n; c++) { run = 1; for (r = 1; r < n; r++) { if (m[r][c] === m[r - 1][c]) { run++; if (run === 5) { p += 3; } else if (run > 5) { p++; } } else { run = 1; } } }
+    for (r = 0; r < n - 1; r++) { for (c = 0; c < n - 1; c++) { var s = m[r][c]; if (s === m[r][c + 1] && s === m[r + 1][c] && s === m[r + 1][c + 1]) { p += 3; } } }
+    p += Math.floor(Math.abs(dark * 100 / (n * n) - 50) / 5) * 10;
+    return p;
+  }
+  function matrix(text) {
+    var data = utf8(String(text)), v = 0, i;
+    for (i = 1; i <= 6; i++) { if (data.length <= VER[i][0] * VER[i][2] - 2) { v = i; break; } }
+    if (!v) { throw new Error('Text too long for QR'); }
+    var cap = VER[v][0] * VER[v][2], bits = [];
+    function put(val, len) { for (var b = len - 1; b >= 0; b--) { bits.push((val >>> b) & 1); } }
+    put(4, 4); put(data.length, 8); data.forEach(function (b) { put(b, 8); });
+    for (i = 0; i < 4 && bits.length < cap * 8; i++) { bits.push(0); }
+    while (bits.length % 8) { bits.push(0); }
+    var cw = []; for (i = 0; i < bits.length; i += 8) { var x = 0; for (var k = 0; k < 8; k++) { x = (x << 1) | bits[i + k]; } cw.push(x); }
+    for (i = 0; cw.length < cap; i++) { cw.push(i % 2 ? 0x11 : 0xEC); }
+    var per = VER[v][0], ecn = VER[v][1], nb = VER[v][2], blocks = [], ecs = [];
+    for (i = 0; i < nb; i++) { var blk = cw.slice(i * per, (i + 1) * per); blocks.push(blk); ecs.push(rsEc(blk, ecn)); }
+    var out = [];
+    for (i = 0; i < per; i++) { blocks.forEach(function (b) { out.push(b[i]); }); }
+    for (i = 0; i < ecn; i++) { ecs.forEach(function (b) { out.push(b[i]); }); }
+    var best = null, bp = 1e9;
+    for (var mk = 0; mk < 8; mk++) { var mm = build(out, v, mk), pp = penalty(mm); if (pp < bp) { bp = pp; best = mm; } }
+    return best;
+  }
+  /** SVG string; quiet zone of 2 modules is included. */
+  function svg(text, cls) {
+    var m = matrix(text), n = m.length, q = 2, d = '';
+    for (var r = 0; r < n; r++) { var c = 0; while (c < n) { if (m[r][c]) { var s = c; while (c < n && m[r][c]) { c++; } d += 'M' + (s + q) + ' ' + (r + q) + 'h' + (c - s) + 'v1h-' + (c - s) + 'z'; } else { c++; } } }
+    var t = n + q * 2;
+    return '<svg class="' + (cls || '') + '" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + t + ' ' + t + '" shape-rendering="crispEdges"><rect width="' + t + '" height="' + t + '" fill="#fff"/><path d="' + d + '" fill="#000"/></svg>';
+  }
+  return { matrix: matrix, svg: svg };
+})();
+if (typeof module !== 'undefined') { module.exports = QR; }
+
+</script>
 <script>
 /* ===================== Baby Lane POS - dashboard script ===================== */
 var TOKEN = null;
@@ -250,11 +357,15 @@ function askConfirm(msg, okLabel) {
     ov.querySelector('[data-x]').onclick = function () { closeModal(ov); res(false); };
   });
 }
-function printHtml(html) {
+function printHtml(html, pageCss) {
   $('printArea').innerHTML = html; document.body.classList.add('printing');
-  var done = function () { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+  var st = document.getElementById('pgStyle'); if (st) { st.remove(); }
+  st = document.createElement('style'); st.id = 'pgStyle'; st.textContent = pageCss || ''; document.head.appendChild(st);
+  var done = function () { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); var x = document.getElementById('pgStyle'); if (x) { x.remove(); } };
   window.addEventListener('afterprint', done);
-  setTimeout(function () { window.print(); setTimeout(done, 1500); }, 60);
+  var imgs = $('printArea').querySelectorAll('img'), wait = [];
+  Array.prototype.forEach.call(imgs, function (im) { if (!im.complete) { wait.push(new Promise(function (r) { im.onload = im.onerror = r; })); } });
+  Promise.all(wait).then(function () { setTimeout(function () { window.print(); setTimeout(done, 1500); }, 80); });
 }
 
 /* ---------------------------- login ----------------------------- */
@@ -350,7 +461,7 @@ V.pos = function () {
   call('posData').then(function (d) {
     ST.items = d.items; ST.settings = d.settings;
     view('<h1>New Sale</h1><div class="pos"><div>' +
-      '<div class="flex" style="margin-bottom:10px"><input id="posQ" class="in sp" placeholder="Search or scan: code, name, color, size..." autocomplete="off"><button class="btn ghost" id="posClr">Clear</button></div>' +
+      '<div class="flex" style="margin-bottom:10px"><input id="posQ" class="in sp" placeholder="Search or scan: code, name, color, size..." autocomplete="off"><button class="btn yel" id="posCam" title="Scan with phone camera">\uD83D\uDCF7 Scan</button><button class="btn ghost" id="posClr">Clear</button></div>' +
       '<div class="plist" id="posList"></div></div>' +
       '<div class="grid" style="gap:12px">' +
       '<div class="card"><h3>Cart</h3><div id="cartLines"></div></div>' +
@@ -363,8 +474,9 @@ V.pos = function () {
       '<div id="totals" class="gap"></div>' +
       '<button class="btn red block gap" id="payBtn">Complete sale</button></div></div></div>');
     $('posQ').addEventListener('input', drawPosList);
-    $('posQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { var m = posMatches(); if (m.length === 1 || (m.length && exactMatch(m))) { addToCart((exactMatch(m) || m[0]).sku); this.select(); } } });
+    $('posQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { var m = posMatches(); if (m.length === 1 || (m.length && exactMatch(m))) { var hit = exactMatch(m) || m[0]; addToCart(hit.sku); beep(); this.select(); } else if (!m.length) { toast('Item not found: ' + this.value, 'err'); this.select(); } } });
     $('posClr').onclick = function () { $('posQ').value = ''; drawPosList(); $('posQ').focus(); };
+    $('posCam').onclick = function () { cameraScan(function (code) { var it = ST.items.filter(function (i) { return i.sku.toLowerCase() === String(code).trim().toLowerCase(); })[0]; if (it) { addToCart(it.sku); toast('Added: ' + it.name + ' (' + it.color + '/' + it.size + ')', 'ok'); } else { toast('Not found: ' + code, 'err'); } }); };
     $('posList').addEventListener('click', function (e) { var b = e.target.closest('[data-add]'); if (b) { addToCart(b.getAttribute('data-add')); } });
     $('cFind').onclick = lookupCustomer;
     $('cPhone').addEventListener('keydown', function (e) { if (e.key === 'Enter') { lookupCustomer(); } });
@@ -487,7 +599,7 @@ function completeSale() {
 /* ------------------------------ receipt --------------------------- */
 function receiptHtml(r) {
   var c = r.shop.currency || cur(), m = function (n) { return c + Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); };
-  return '<div class="rc"><h4>' + esc(r.shop.name) + '</h4><div class="c">' + esc(r.shop.tagline) + '</div><div class="c">' + esc(r.shop.address) + '</div><div class="c">Tel: ' + esc(r.shop.phone) + '</div><hr>' +
+  return '<div class="rc"><img class="rlogo" src="logo.jpg" alt="" onerror="this.remove()"><h4>' + esc(r.shop.name) + '</h4><div class="c">' + esc(r.shop.tagline) + '</div><div class="c">' + esc(r.shop.address) + '</div><div class="c">Tel: ' + esc(r.shop.phone) + '</div><hr>' +
     '<div class="t"><span>Invoice: ' + esc(r.invoice) + '</span></div><div>' + esc(shortDate(r.date)) + '</div>' +
     (r.customer.phone ? '<div>Customer: ' + esc(r.customer.name || '') + ' ' + esc(r.customer.phone) + '</div>' : '') +
     (r.status === 'VOID' ? '<div class="b c">*** CANCELLED ***</div>' : '') + '<hr><table style="width:100%">' +
@@ -501,11 +613,107 @@ function receiptHtml(r) {
 }
 function showReceipt(r, fresh, canVoid) {
   var ov = openModal((fresh ? 'Sale complete - ' : 'Invoice ') + r.invoice, receiptHtml(r),
-    (canVoid && r.status !== 'VOID' ? '<button class="btn red sm" data-void>Cancel this sale</button>' : '') + '<button class="btn ghost" data-c>Close</button><button class="btn" data-pr>\uD83D\uDDA8 Print receipt</button>');
+    (canVoid && r.status !== 'VOID' ? '<button class="btn red sm" data-void>Cancel this sale</button>' : '') + '<select class="in" data-paper style="width:auto" title="Receipt paper width"><option value="80">80 mm paper</option><option value="58">58 mm paper</option></select><button class="btn ghost" data-c>Close</button><button class="btn" data-pr>\uD83D\uDDA8 Print receipt</button>');
+  var pp = ov.querySelector('[data-paper]'); try { pp.value = localStorage.getItem('bl_paper') || '80'; } catch (e) {}
   ov.querySelector('[data-c]').onclick = function () { closeModal(ov); };
-  ov.querySelector('[data-pr]').onclick = function () { printHtml(receiptHtml(r)); };
+  ov.querySelector('[data-pr]').onclick = function () { var w = pp.value; try { localStorage.setItem('bl_paper', w); } catch (e) {} printHtml(receiptHtml(r), '@page{margin:2mm}.rc{max-width:' + (w === '58' ? '48mm' : '72mm') + '!important;font-size:' + (w === '58' ? '11px' : '13px') + '}'); };
   var vb = ov.querySelector('[data-void]');
   if (vb) { vb.onclick = function () { askConfirm('Cancel invoice ' + r.invoice + '? Stock will be returned and the customer\'s points will be reversed.', 'Yes, cancel sale').then(function (ok) { if (!ok) { return; } call('voidSale', { invoice: r.invoice }).then(function () { toast('Sale cancelled', 'ok'); closeModal(ov); V.sales(); }).catch(fail); }); }; }
+}
+
+
+/* ============================ QR LABELS =========================== */
+var LABEL_SIZES = {
+  '50x30': { w: 50, h: 30, name: '50 x 30 mm (label roll)', roll: true },
+  '40x30': { w: 40, h: 30, name: '40 x 30 mm (label roll)', roll: true },
+  '38x25': { w: 38, h: 25, name: '38 x 25 mm (small roll)', roll: true },
+  'a4': { w: 50, h: 30, name: 'A4 sheet - cut out & stick', roll: false }
+};
+function labelHtml(it, size, showPrice) {
+  var z = LABEL_SIZES[size], qs = (z.h - 2.4);
+  return '<div class="lb" style="--lw:' + z.w + 'mm;--lh:' + z.h + 'mm;--qs:' + qs + 'mm">' + QR.svg(it.sku) +
+    '<div class="tx"><div class="sn">Baby Lane</div><div class="nm">' + esc(it.name) + '</div><div class="vr">' + esc(it.color) + ' / ' + esc(it.size) + '</div>' +
+    (showPrice ? '<div class="pr">' + esc(cur()) + Number(it.price).toLocaleString('en-US', { maximumFractionDigits: 0 }) + '</div>' : '') +
+    '<div class="cd">' + esc(it.sku) + '</div></div></div>';
+}
+function labelPageCss(size) {
+  var z = LABEL_SIZES[size];
+  return z.roll ? '@page{size:' + z.w + 'mm ' + z.h + 'mm;margin:0}.lb{page-break-after:always;break-after:page}.lb:last-child{page-break-after:auto}'
+                : '@page{size:A4;margin:8mm}';
+}
+/** mode: null = all products, {code:..} = one product, {sku:..} = one variant */
+function labelsModal(mode) {
+  var items = [];
+  ST.products.forEach(function (p) {
+    if (!p.active) { return; }
+    if (mode && mode.code && p.code !== mode.code) { return; }
+    p.variants.forEach(function (v) {
+      if (!v.active) { return; }
+      if (mode && mode.sku && v.sku !== mode.sku) { return; }
+      items.push({ sku: v.sku, code: p.code, name: p.name, color: v.color, size: v.size, price: p.price, qty: v.qty });
+    });
+  });
+  if (!items.length) { toast('No active items to label.', 'err'); return; }
+  var preset = !!mode;
+  var rows = items.map(function (it, i) {
+    return '<tr data-i="' + i + '"><td><b>' + esc(it.code) + '</b></td><td>' + esc(it.name) + '</td><td>' + esc(it.color) + ' / ' + esc(it.size) + '</td><td>' + it.qty + '</td><td><input class="in" data-n inputmode="numeric" value="' + (preset ? Math.max(1, it.qty) : 0) + '"></td></tr>';
+  }).join('');
+  var body = '<div class="muted" style="margin-bottom:10px">Each sticker carries a QR code with the item\'s unique code (SKU). At the counter, scan it and the item is added to the bill automatically. Print <b>one label per piece</b>.</div>' +
+    '<div class="row r3"><div class="fld"><label>Label size</label><select id="lSize" class="in">' + Object.keys(LABEL_SIZES).map(function (k) { return '<option value="' + k + '">' + esc(LABEL_SIZES[k].name) + '</option>'; }).join('') + '</select></div>' +
+    '<div class="fld"><label>Price on label</label><select id="lPrice" class="in"><option value="1">Show price</option><option value="0">Hide price</option></select></div>' +
+    '<div class="fld"><label>Quick set</label><div class="flex"><button type="button" class="btn sm yel" id="lStock">= stock qty</button><button type="button" class="btn sm ghost" id="lOne">= 1</button><button type="button" class="btn sm ghost" id="lZero">= 0</button></div></div></div>' +
+    (items.length > 8 ? '<div class="fld gap"><label>Filter list</label><input id="lFilter" class="in" placeholder="Type code, name, color..."></div>' : '') +
+    '<div class="tw gap" style="max-height:34vh;overflow:auto"><table class="ltab"><thead><tr><th>Code</th><th>Product</th><th>Color / Size</th><th>In stock</th><th>Labels</th></tr></thead><tbody id="lBody">' + rows + '</tbody></table></div>' +
+    '<div class="gap"><b>Preview</b> <span class="muted" id="lCount"></span><div class="lprev gap" id="lPrev"></div></div>';
+  var ov = openModal('Print QR labels', body, '<button class="btn ghost" data-c>Close</button><button class="btn" data-go>\uD83D\uDDA8 Print labels</button>', true);
+  var q = function (x) { return ov.querySelector(x); };
+  var inputs = function () { return Array.prototype.slice.call(ov.querySelectorAll('[data-n]')); };
+  var chosen = function () { var out = []; inputs().forEach(function (inp, i) { var n = Math.min(500, Math.max(0, Math.floor(Number(inp.value) || 0))); if (n > 0) { out.push({ it: items[i], n: n }); } }); return out; };
+  var draw = function () {
+    var size = val('lSize'), sp = val('lPrice') === '1', ch = chosen(), total = ch.reduce(function (a, x) { return a + x.n; }, 0);
+    q('#lCount').textContent = '\u2014 ' + total + ' label' + (total === 1 ? '' : 's') + ' to print';
+    var pv = (ch.length ? ch.map(function (x) { return x.it; }) : items.slice(0, 3)).slice(0, 6);
+    q('#lPrev').innerHTML = pv.map(function (it) { return labelHtml(it, size, sp); }).join('');
+  };
+  ov.addEventListener('input', function (e) { if (e.target.matches('[data-n],#lSize,#lPrice')) { draw(); } });
+  ov.addEventListener('change', function (e) { if (e.target.matches('#lSize,#lPrice')) { draw(); } });
+  q('#lStock').onclick = function () { inputs().forEach(function (inp, i) { inp.value = Math.max(0, items[i].qty); }); draw(); };
+  q('#lOne').onclick = function () { inputs().forEach(function (inp) { inp.value = 1; }); draw(); };
+  q('#lZero').onclick = function () { inputs().forEach(function (inp) { inp.value = 0; }); draw(); };
+  var lf = q('#lFilter');
+  if (lf) { lf.addEventListener('input', function () { var w = this.value.trim().toLowerCase(); Array.prototype.forEach.call(ov.querySelectorAll('#lBody tr'), function (tr) { tr.style.display = !w || tr.textContent.toLowerCase().indexOf(w) >= 0 ? '' : 'none'; }); }); }
+  q('[data-c]').onclick = function () { closeModal(ov); };
+  q('[data-go]').onclick = function () {
+    var ch = chosen(); if (!ch.length) { toast('Enter how many labels to print.', 'err'); return; }
+    var size = val('lSize'), sp = val('lPrice') === '1', html = '';
+    ch.forEach(function (x) { for (var k = 0; k < x.n; k++) { html += labelHtml(x.it, size, sp); } });
+    printHtml('<div class="lsheet' + (LABEL_SIZES[size].roll ? '' : ' a4') + '">' + html + '</div>', labelPageCss(size));
+  };
+  draw();
+}
+
+/* ---------------------------- camera scan ------------------------- */
+var _beepCtx = null;
+function beep() { try { _beepCtx = _beepCtx || new (window.AudioContext || window.webkitAudioContext)(); var o = _beepCtx.createOscillator(), g = _beepCtx.createGain(); o.frequency.value = 880; g.gain.value = .12; o.connect(g); g.connect(_beepCtx.destination); o.start(); setTimeout(function () { o.stop(); }, 110); } catch (e) {} }
+function cameraScan(onCode) {
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast('Camera scan needs Chrome on Android. On a computer, use a USB barcode scanner.', 'err'); return;
+  }
+  var ov = openModal('Scan QR with camera', '<div class="scanbox"><video id="scVid" playsinline muted></video><div class="frame"></div></div><p class="muted" style="margin:10px 0 0">Point the camera at the sticker. Each scan adds one piece to the cart.</p>', '<button class="btn ghost" data-c>Done</button>');
+  var vid = ov.querySelector('#scVid'), stream = null, stop = false, last = '', lastT = 0;
+  var cleanup = function () { stop = true; if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); } closeModal(ov); };
+  ov.querySelector('[data-c]').onclick = cleanup; ov.querySelector('[data-x]').onclick = cleanup;
+  var det = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'ean_13'] });
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(function (st) {
+    stream = st; vid.srcObject = st; vid.play();
+    var tick = function () {
+      if (stop) { return; }
+      det.detect(vid).then(function (r) {
+        if (r && r.length) { var t = r[0].rawValue, now = Date.now(); if (t !== last || now - lastT > 1800) { last = t; lastT = now; beep(); onCode(t); } }
+      }).catch(function () {}).then(function () { setTimeout(tick, 250); });
+    };
+    tick();
+  }).catch(function () { toast('Could not open the camera. Please allow camera access.', 'err'); closeModal(ov); });
 }
 
 /* ============================ PRODUCTS ============================ */
@@ -570,7 +778,7 @@ function productForm(code) {
       }).join('') + '</tbody></table></div><div class="hint gap">Use <b>Add stock</b> when new goods arrive (it also records the purchase cost). Use "Set exact quantity" only to correct a counting mistake.</div>';
   }
   var footer = isNew ? '<button class="btn ghost" data-c>Cancel</button><button class="btn" data-save>Save product</button>' :
-    '<button class="btn ' + (d.active ? 'ghost' : 'yel') + '" data-arch>' + (d.active ? 'Archive (hide)' : 'Restore product') + '</button><span class="sp"></span><button class="btn yel" data-stock>+ Add stock</button><button class="btn" data-save>Save changes</button>';
+    '<button class="btn ' + (d.active ? 'ghost' : 'yel') + '" data-arch>' + (d.active ? 'Archive (hide)' : 'Restore product') + '</button><span class="sp"></span><button class="btn ghost" data-lab>\uD83C\uDFF7 QR labels</button><button class="btn yel" data-stock>+ Add stock</button><button class="btn" data-save>Save changes</button>';
   var ov = openModal(isNew ? 'Add new product' : 'Edit ' + d.code, html, footer, true);
   var q = function (s) { return ov.querySelector(s); };
 
@@ -612,6 +820,7 @@ function productForm(code) {
       call('updateProduct', { code: d.code, name: val('fName'), category: val('fCat'), description: val('fDesc'), imageUrl: val('fUrl'), cost: val('fCost'), transport: val('fTrans'), manualPrice: val('fManual'), profitMode: val('fMode'), profitValue: val('fProfit'), points: val('fPts') })
         .then(function (r) { toast('Saved. Selling price ' + money(r.price), 'ok'); closeModal(ov); V.products(); }).catch(function (e) { fail(e); b.disabled = false; });
     };
+    q('[data-lab]').onclick = function () { labelsModal({ code: d.code }); };
     q('[data-arch]').onclick = function () { call('updateProduct', { code: d.code, active: !d.active }).then(function () { toast(d.active ? 'Product archived (hidden from shop and POS)' : 'Product restored', 'ok'); closeModal(ov); V.products(); }).catch(fail); };
     q('[data-stock]').onclick = function () { closeModal(ov); restockForm(d.code); };
     ov.addEventListener('click', function (e) {
@@ -673,10 +882,11 @@ function restockForm(code) {
 V.inventory = function () {
   call('listProducts').then(function (list) {
     ST.products = list;
-    view('<h1>Inventory</h1><div class="flex" style="margin-bottom:12px"><input id="iq" class="in" style="max-width:320px" placeholder="Search code, name, color, size..."><label class="flex" style="font-weight:700"><input type="checkbox" id="iLow"> Low / out of stock only</label><span class="sp"></span><div id="iSum" class="muted" style="font-weight:700"></div></div>' +
+    view('<h1>Inventory <button class="btn yel" id="iLabels">\uD83C\uDFF7 Print QR labels</button></h1><div class="flex" style="margin-bottom:12px"><input id="iq" class="in" style="max-width:320px" placeholder="Search code, name, color, size..."><label class="flex" style="font-weight:700"><input type="checkbox" id="iLow"> Low / out of stock only</label><span class="sp"></span><div id="iSum" class="muted" style="font-weight:700"></div></div>' +
       '<div class="tw"><table><thead><tr><th>Code</th><th>Product</th><th>Color</th><th>Size</th><th class="n">Qty</th><th class="n">Stock cost</th><th class="n">Stock retail</th><th>Status</th><th></th></tr></thead><tbody id="iBody"></tbody></table></div>');
     $('iq').addEventListener('input', drawInv); $('iLow').addEventListener('change', drawInv);
-    $('iBody').addEventListener('click', function (e) { var b = e.target.closest('[data-restock]'); if (b) { restockForm(b.getAttribute('data-restock')); } });
+    $('iBody').addEventListener('click', function (e) { var lb = e.target.closest('[data-label]'); if (lb) { labelsModal({ sku: lb.getAttribute('data-label') }); return; } var b = e.target.closest('[data-restock]'); if (b) { restockForm(b.getAttribute('data-restock')); } });
+    $('iLabels').onclick = function () { labelsModal(null); };
     drawInv();
   }).catch(fail);
 };
@@ -690,7 +900,7 @@ function drawInv() {
       if (q && (p.code + ' ' + p.name + ' ' + v.color + ' ' + v.size).toLowerCase().indexOf(q) < 0) { return; }
       pcs += v.qty; cost += v.qty * (p.cost + p.transport); retail += v.qty * p.price;
       rows.push('<tr><td><b>' + esc(p.code) + '</b></td><td>' + esc(p.name) + '</td><td>' + esc(v.color) + '</td><td>' + esc(v.size) + '</td><td class="n"><b>' + v.qty + '</b></td><td class="n">' + money(v.qty * (p.cost + p.transport)) + '</td><td class="n">' + money(v.qty * p.price) + '</td><td>' +
-        (v.qty <= 0 ? '<span class="tag red">Out of stock</span>' : (v.qty <= S.lowStock ? '<span class="tag warn">Low</span>' : '<span class="tag">OK</span>')) + '</td><td class="n"><button class="btn sm yel" data-restock="' + esc(p.code) + '">+ Stock</button></td></tr>');
+        (v.qty <= 0 ? '<span class="tag red">Out of stock</span>' : (v.qty <= S.lowStock ? '<span class="tag warn">Low</span>' : '<span class="tag">OK</span>')) + '</td><td class="n"><button class="btn sm ghost" data-label="' + esc(v.sku) + '" title="Print QR label">\uD83C\uDFF7</button> <button class="btn sm yel" data-restock="' + esc(p.code) + '">+ Stock</button></td></tr>');
     });
   });
   $('iBody').innerHTML = rows.join('') || '<tr><td colspan="9" class="muted" style="padding:20px">Nothing to show.</td></tr>';
