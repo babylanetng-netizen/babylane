@@ -476,7 +476,7 @@ V.pos = function () {
     $('posQ').addEventListener('input', drawPosList);
     $('posQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { var m = posMatches(); if (m.length === 1 || (m.length && exactMatch(m))) { var hit = exactMatch(m) || m[0]; addToCart(hit.sku); beep(); this.select(); } else if (!m.length) { toast('Item not found: ' + this.value, 'err'); this.select(); } } });
     $('posClr').onclick = function () { $('posQ').value = ''; drawPosList(); $('posQ').focus(); };
-    $('posCam').onclick = function () { cameraScan(function (code) { var it = ST.items.filter(function (i) { return i.sku.toLowerCase() === String(code).trim().toLowerCase(); })[0]; if (it) { addToCart(it.sku); toast('Added: ' + it.name + ' (' + it.color + '/' + it.size + ')', 'ok'); } else { toast('Not found: ' + code, 'err'); } }); };
+    $('posCam').onclick = function () { cameraScan(function (code) { var it = ST.items.filter(function (i) { return i.sku.toLowerCase() === String(code).trim().toLowerCase(); })[0]; if (it) { addToCart(it.sku); return '\u2714 ' + it.name + ' (' + it.color + '/' + it.size + ')'; } return 'Not found: ' + code; }, function () { var n = 0, t = 0; ST.cart.forEach(function (c) { n += c.qty; t += c.qty * c.price; }); return 'Cart: ' + n + ' pcs \u00B7 ' + money(t); }); };
     $('posList').addEventListener('click', function (e) { var b = e.target.closest('[data-add]'); if (b) { addToCart(b.getAttribute('data-add')); } });
     $('cFind').onclick = lookupCustomer;
     $('cPhone').addEventListener('keydown', function (e) { if (e.key === 'Enter') { lookupCustomer(); } });
@@ -695,25 +695,66 @@ function labelsModal(mode) {
 /* ---------------------------- camera scan ------------------------- */
 var _beepCtx = null;
 function beep() { try { _beepCtx = _beepCtx || new (window.AudioContext || window.webkitAudioContext)(); var o = _beepCtx.createOscillator(), g = _beepCtx.createGain(); o.frequency.value = 880; g.gain.value = .12; o.connect(g); g.connect(_beepCtx.destination); o.start(); setTimeout(function () { o.stop(); }, 110); } catch (e) {} }
-function cameraScan(onCode) {
-  if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    toast('Camera scan needs Chrome on Android. On a computer, use a USB barcode scanner.', 'err'); return;
+function loadJsQR() {
+  return new Promise(function (res, rej) {
+    if (window.jsQR) { res(); return; }
+    var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js';
+    sc.onload = function () { res(); }; sc.onerror = function () { rej(new Error('load')); }; document.head.appendChild(sc);
+  });
+}
+/** Opens the phone camera and calls onCode(text) for every QR scanned. onCode may return a message to show. */
+function cameraScan(onCode, summary) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast('Camera is not available. Open this page in Chrome (https) or use a USB scanner.', 'err'); return;
   }
-  var ov = openModal('Scan QR with camera', '<div class="scanbox"><video id="scVid" playsinline muted></video><div class="frame"></div></div><p class="muted" style="margin:10px 0 0">Point the camera at the sticker. Each scan adds one piece to the cart.</p>', '<button class="btn ghost" data-c>Done</button>');
-  var vid = ov.querySelector('#scVid'), stream = null, stop = false, last = '', lastT = 0;
+  var ov = openModal('Scan QR with camera', '<div class="scanbox"><video id="scVid" playsinline muted autoplay></video><div class="frame"></div></div>' +
+    '<div id="scMsg" style="margin-top:10px;font-weight:800;min-height:24px">Point the camera at the sticker...</div><div id="scSum" class="muted" style="font-weight:700"></div>',
+    '<button class="btn" data-c>Done</button>');
+  var vid = ov.querySelector('#scVid'), stream = null, stop = false, last = '', lastT = 0, canvas = null;
   var cleanup = function () { stop = true; if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); } closeModal(ov); };
   ov.querySelector('[data-c]').onclick = cleanup; ov.querySelector('[data-x]').onclick = cleanup;
-  var det = new BarcodeDetector({ formats: ['qr_code', 'code_128', 'ean_13'] });
-  navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then(function (st) {
-    stream = st; vid.srcObject = st; vid.play();
-    var tick = function () {
-      if (stop) { return; }
-      det.detect(vid).then(function (r) {
-        if (r && r.length) { var t = r[0].rawValue, now = Date.now(); if (t !== last || now - lastT > 1800) { last = t; lastT = now; beep(); onCode(t); } }
-      }).catch(function () {}).then(function () { setTimeout(tick, 250); });
-    };
-    tick();
-  }).catch(function () { toast('Could not open the camera. Please allow camera access.', 'err'); closeModal(ov); });
+  var setMsg = function (t, bad) { var m = ov.querySelector('#scMsg'); if (m) { m.textContent = t; m.style.color = bad ? 'var(--pink-d)' : '#1a7f37'; } if (summary) { var x = ov.querySelector('#scSum'); if (x) { x.textContent = summary(); } } };
+  var getDetector = function () {
+    if ('BarcodeDetector' in window) {
+      return BarcodeDetector.getSupportedFormats().then(function (f) {
+        if (f.indexOf('qr_code') < 0) { throw new Error('noqr'); }
+        var d = new BarcodeDetector({ formats: ['qr_code'] });
+        return function () { return d.detect(vid).then(function (r) { return r && r.length ? r[0].rawValue : null; }); };
+      });
+    }
+    return Promise.reject(new Error('nobd'));
+  };
+  var jsqrDetector = function () {
+    return loadJsQR().then(function () {
+      canvas = document.createElement('canvas'); var cx = canvas.getContext('2d', { willReadFrequently: true });
+      return function () {
+        var w = vid.videoWidth, h = vid.videoHeight; if (!w) { return Promise.resolve(null); }
+        var sc = Math.min(1, 640 / w); canvas.width = Math.round(w * sc); canvas.height = Math.round(h * sc);
+        cx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+        var img = cx.getImageData(0, 0, canvas.width, canvas.height), c = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+        return Promise.resolve(c ? c.data : null);
+      };
+    });
+  };
+  navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (st) {
+    if (stop) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
+    stream = st; vid.srcObject = st; var pl = vid.play(); if (pl && pl.catch) { pl.catch(function () {}); }
+    return getDetector().catch(function () { setMsg('Loading scanner...'); return jsqrDetector(); }).then(function (detect) {
+      setMsg('Point the camera at the sticker...');
+      var tick = function () {
+        if (stop) { return; }
+        detect().then(function (t) {
+          var now = Date.now();
+          if (t) { var again = (t === last && now - lastT < 3000); lastT = now; if (!again) { last = t; beep(); var m = onCode(t); setMsg(m || ('Scanned: ' + t)); } }
+        }).catch(function () {}).then(function () { setTimeout(tick, 200); });
+      };
+      tick();
+    });
+  }).catch(function (e) {
+    if (e && e.name === 'NotAllowedError') { toast('Camera permission was denied. Allow camera for this site in Chrome settings.', 'err'); }
+    else { toast('Scanner could not start. Check your internet connection and camera.', 'err'); }
+    cleanup();
+  });
 }
 
 /* ============================ PRODUCTS ============================ */
