@@ -284,7 +284,7 @@ var TOKEN = null;
 var ST = { settings: null, url: 'index.html', items: [], cart: [], cust: null, custPhone: '', products: [], view: '', mustChange: false };
 var V = {};
 var NAV = [
-  ['dashboard', '\uD83D\uDCCA', 'Dashboard'], ['pos', '\uD83D\uDED2', 'New Sale (POS)'], ['products', '\uD83D\uDC55', 'Products'],
+  ['dashboard', '\uD83D\uDCCA', 'Dashboard'], ['pos', '\uD83D\uDED2', 'New Sale (POS)'], ['scanner', '\uD83D\uDCF1', 'Phone Scanner'], ['products', '\uD83D\uDC55', 'Products'],
   ['inventory', '\uD83D\uDCE6', 'Inventory'], ['customers', '\uD83D\uDC65', 'Customers'], ['sales', '\uD83E\uDDFE', 'Sales History'],
   ['money', '\uD83D\uDCB8', 'Income & Expenses'], ['reports', '\uD83D\uDCC8', 'Reports'], ['settings', '\u2699\uFE0F', 'Settings']
 ];
@@ -412,7 +412,7 @@ function start() {
 }
 $('nav').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { go(b.getAttribute('data-v')); } });
 function go(v) {
-  ST.view = v;
+  stopPhone(); ST.view = v;
   Array.prototype.forEach.call($('nav').children, function (b) { b.classList.toggle('on', b.getAttribute('data-v') === v); });
   var banner = ST.mustChange ? '<div class="banner">You are still using the starter password. Please change it now in <a href="#" onclick="go(\'settings\');return false" style="color:var(--pink-d)">Settings &rarr; Security</a>.</div>' : '';
   main(banner + '<div id="view"><p class="muted">Loading...</p></div>');
@@ -461,7 +461,7 @@ V.pos = function () {
   call('posData').then(function (d) {
     ST.items = d.items; ST.settings = d.settings;
     view('<h1>New Sale</h1><div class="pos"><div>' +
-      '<div class="flex" style="margin-bottom:10px"><input id="posQ" class="in sp" placeholder="Search or scan: code, name, color, size..." autocomplete="off"><button class="btn yel" id="posCam" title="Scan with phone camera">\uD83D\uDCF7 Scan</button><button class="btn ghost" id="posClr">Clear</button></div>' +
+      '<div class="flex" style="margin-bottom:10px"><input id="posQ" class="in sp" placeholder="Search or scan: code, name, color, size..." autocomplete="off"><button class="btn ghost" id="posPhone">\uD83D\uDCF1 Phone scanner: OFF</button><button class="btn yel" id="posCam" title="Scan with phone camera">\uD83D\uDCF7 Scan</button><button class="btn ghost" id="posClr">Clear</button></div>' +
       '<div class="plist" id="posList"></div></div>' +
       '<div class="grid" style="gap:12px">' +
       '<div class="card"><h3>Cart</h3><div id="cartLines"></div></div>' +
@@ -476,6 +476,8 @@ V.pos = function () {
     $('posQ').addEventListener('input', drawPosList);
     $('posQ').addEventListener('keydown', function (e) { if (e.key === 'Enter') { var m = posMatches(); if (m.length === 1 || (m.length && exactMatch(m))) { var hit = exactMatch(m) || m[0]; addToCart(hit.sku); beep(); this.select(); } else if (!m.length) { toast('Item not found: ' + this.value, 'err'); this.select(); } } });
     $('posClr').onclick = function () { $('posQ').value = ''; drawPosList(); $('posQ').focus(); };
+    $('posPhone').onclick = function () { if (ST.phoneOn) { ST.phoneOn = false; stopPhone(); paintPhoneBtn(); toast('Phone scanner turned off', 'ok'); } else { ST.phoneAfter = null; startPhone(); toast('Phone scanner is ON. Scan with your phone now.', 'ok'); } };
+    paintPhoneBtn(); if (ST.phoneOn) { startPhone(); }
     $('posCam').onclick = function () { cameraScan(function (code) { var it = ST.items.filter(function (i) { return i.sku.toLowerCase() === String(code).trim().toLowerCase(); })[0]; if (it) { addToCart(it.sku); return '\u2714 ' + it.name + ' (' + it.color + '/' + it.size + ')'; } return 'Not found: ' + code; }, function () { var n = 0, t = 0; ST.cart.forEach(function (c) { n += c.qty; t += c.qty * c.price; }); return 'Cart: ' + n + ' pcs \u00B7 ' + money(t); }); };
     $('posList').addEventListener('click', function (e) { var b = e.target.closest('[data-add]'); if (b) { addToCart(b.getAttribute('data-add')); } });
     $('cFind').onclick = lookupCustomer;
@@ -621,6 +623,55 @@ function showReceipt(r, fresh, canVoid) {
   if (vb) { vb.onclick = function () { askConfirm('Cancel invoice ' + r.invoice + '? Stock will be returned and the customer\'s points will be reversed.', 'Yes, cancel sale').then(function (ok) { if (!ok) { return; } call('voidSale', { invoice: r.invoice }).then(function () { toast('Sale cancelled', 'ok'); closeModal(ov); V.sales(); }).catch(fail); }); }; }
 }
 
+
+
+/* ------------------ phone scanner (remote) helpers ---------------- */
+function quietCall(action, payload) {
+  return new Promise(function (res, rej) {
+    var onOk = function (r) { if (r && r.ok) { res(r.data); return; } if (r && r.code === 'AUTH') { showLogin('Your session expired. Please log in again.'); } rej(new Error((r && r.error) || 'Error')); };
+    var onErr = function (e) { rej(new Error((e && e.message) || 'Connection problem')); };
+    if (IS_GAS) { google.script.run.withSuccessHandler(onOk).withFailureHandler(onErr).api(TOKEN, action, payload || {}); }
+    else { gasPost({ token: TOKEN, action: action, payload: payload || {} }).then(onOk).catch(onErr); }
+  });
+}
+function stopPhone() { if (ST.phoneTimer) { clearTimeout(ST.phoneTimer); ST.phoneTimer = null; } }
+function paintPhoneBtn() { var b = $('posPhone'); if (!b) { return; } b.className = 'btn ' + (ST.phoneOn ? '' : 'ghost'); b.innerHTML = '\uD83D\uDCF1 Phone scanner: ' + (ST.phoneOn ? 'ON' : 'OFF'); }
+function startPhone() { stopPhone(); ST.phoneOn = true; paintPhoneBtn(); phoneTick(); }
+function phoneTick() {
+  if (!ST.phoneOn || ST.view !== 'pos' || !$('posQ')) { return; }
+  var again = function () { if (ST.phoneOn && ST.view === 'pos') { ST.phoneTimer = setTimeout(phoneTick, document.hidden ? 4000 : 1800); } };
+  if (document.hidden) { again(); return; }
+  quietCall('pullScans', { after: ST.phoneAfter === undefined ? null : ST.phoneAfter }).then(function (r) {
+    if (ST.phoneAfter === undefined || ST.phoneAfter === null || r.last < ST.phoneAfter) { ST.phoneAfter = r.last; return; }
+    r.scans.forEach(function (sc) { if (r.now - sc.t < 90000) { phoneScanIn(sc.sku); } });
+    ST.phoneAfter = Math.max(ST.phoneAfter, r.last);
+  }).catch(function () {}).then(again);
+}
+function phoneScanIn(sku) {
+  var it = ST.items.filter(function (i) { return i.sku.toLowerCase() === String(sku).trim().toLowerCase(); })[0];
+  if (it) { addToCart(it.sku); beep(); toast('\uD83D\uDCF1 ' + it.name + ' (' + it.color + '/' + it.size + ') added', 'ok'); }
+  else { toast('Phone scanned an unknown code: ' + sku, 'err'); }
+}
+V.scanner = function () {
+  call('posData').then(function (d) {
+    ST.items = d.items; ST.settings = d.settings; ST.sentLog = ST.sentLog || [];
+    var paint = function () { $('scLog').innerHTML = ST.sentLog.length ? '<h3>Sent to computer</h3>' + ST.sentLog.map(function (x) { return '<div class="pitem"><div class="nm"><b>' + esc(x.name) + '</b><span>' + esc(x.color) + ' \u00B7 ' + esc(x.size) + ' \u00B7 ' + esc(x.t) + '</span></div><b>' + (x.ok ? '\u2714' : '\u23F3') + '</b></div>'; }).join('') : '<p class="muted">Nothing scanned yet.</p>'; };
+    view('<h1>Phone Scanner</h1><div class="card"><p style="margin:0 0 6px">Use this phone as a barcode scanner. Everything you scan appears in <b>New Sale</b> on your computer.</p>' +
+      '<p class="muted" style="margin:0 0 12px">First, on the computer open <b>New Sale</b> and turn on <b>\uD83D\uDCF1 Phone scanner</b>. Then tap the button below.</p>' +
+      '<button class="btn block" id="scGo">\uD83D\uDCF7 Start scanning</button><div id="scLog" class="gap"></div></div>');
+    paint();
+    $('scGo').onclick = function () {
+      cameraScan(function (code) {
+        var it = ST.items.filter(function (i) { return i.sku.toLowerCase() === String(code).trim().toLowerCase(); })[0];
+        if (!it) { return 'Not found: ' + code; }
+        var rec = { name: it.name, color: it.color, size: it.size, t: new Date().toTimeString().slice(0, 5), ok: false }; ST.sentLog.unshift(rec); ST.sentLog = ST.sentLog.slice(0, 30);
+        quietCall('pushScan', { sku: it.sku }).then(function () { rec.ok = true; var m = document.getElementById('scMsg'); if (m && m.textContent.indexOf(it.name) >= 0) { m.textContent = '\u2714 Sent: ' + it.name + ' (' + it.color + '/' + it.size + ')'; } if ($('scLog')) { paint(); } })
+          .catch(function (e) { var m = document.getElementById('scMsg'); if (m) { m.textContent = 'Could not send: ' + e.message; m.style.color = 'var(--pink-d)'; } });
+        return '\u23F3 Sending: ' + it.name + ' (' + it.color + '/' + it.size + ')';
+      }, function () { return 'Sent so far: ' + ST.sentLog.length; });
+    };
+  }).catch(fail);
+};
 
 /* ============================ QR LABELS =========================== */
 var LABEL_SIZES = {
