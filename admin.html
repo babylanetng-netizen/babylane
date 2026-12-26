@@ -284,7 +284,7 @@ var TOKEN = null;
 var ST = { settings: null, url: 'index.html', items: [], cart: [], cust: null, custPhone: '', products: [], view: '', mustChange: false };
 var V = {};
 var NAV = [
-  ['dashboard', '\uD83D\uDCCA', 'Dashboard'], ['pos', '\uD83D\uDED2', 'New Sale (POS)'], ['scanner', '\uD83D\uDCF1', 'Phone Scanner'], ['products', '\uD83D\uDC55', 'Products'],
+  ['dashboard', '\uD83D\uDCCA', 'Dashboard'], ['pos', '\uD83D\uDED2', 'New Sale (POS)'], ['orders', '\uD83D\uDD14', 'Online Orders'], ['scanner', '\uD83D\uDCF1', 'Phone Scanner'], ['products', '\uD83D\uDC55', 'Products'],
   ['inventory', '\uD83D\uDCE6', 'Inventory'], ['customers', '\uD83D\uDC65', 'Customers'], ['sales', '\uD83E\uDDFE', 'Sales History'],
   ['money', '\uD83D\uDCB8', 'Income & Expenses'], ['reports', '\uD83D\uDCC8', 'Reports'], ['settings', '\u2699\uFE0F', 'Settings']
 ];
@@ -407,7 +407,7 @@ function start() {
     ST.settings = b.settings; if (b.username) { ST.username = b.username; }
     $('login').classList.add('hide'); $('app').classList.remove('hide');
     $('nav').innerHTML = NAV.map(function (n) { return '<button data-v="' + n[0] + '">' + n[1] + ' <span>' + n[2] + '</span></button>'; }).join('');
-    go(ST.view || 'dashboard');
+    go(ST.view || 'dashboard'); refreshOrderBadge();
   }).catch(function (e) { if (!TOKEN) { return; } showLogin(e.message); });
 }
 $('nav').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { go(b.getAttribute('data-v')); } });
@@ -670,6 +670,38 @@ V.scanner = function () {
       }, function () { return 'Sent so far: ' + ST.sentLog.length; });
     };
   }).catch(fail);
+};
+
+/* ============================ ONLINE ORDERS ======================= */
+function refreshOrderBadge() {
+  quietCall('listOrders', { status: 'New' }).then(function (l) {
+    var b = document.querySelector('#nav button[data-v="orders"] span'); if (!b) { return; }
+    b.innerHTML = 'Online Orders' + (l.length ? ' <span class="tag red" style="margin-left:4px">' + l.length + '</span>' : '');
+  }).catch(function () { });
+}
+V.orders = function () {
+  view('<h1>Online Orders <button class="btn ghost" id="oRef">Refresh</button></h1><div class="flex" style="margin-bottom:12px"><div class="fld"><label>Status</label><select id="oSt" class="in"><option value="">All</option><option selected>New</option><option>Confirmed</option><option>Delivered</option><option>Cancelled</option></select></div><div class="fld"><label>Search</label><input id="oQ" class="in" placeholder="Order no. / name / phone"></div></div>' +
+    '<p class="muted" style="margin:0 0 10px">Orders placed on your website. Stock is <b>not</b> reduced here &mdash; when the customer pays or you deliver, sell the items in <b>New Sale</b> as usual. Set the status to keep track.</p>' +
+    '<div id="oList"></div>');
+  var STS = ['New', 'Confirmed', 'Delivered', 'Cancelled'];
+  var load = function () {
+    call('listOrders', { status: val('oSt'), q: val('oQ') }).then(function (list) {
+      $('oList').innerHTML = list.length ? '<div class="tw"><table><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th class="n">Total</th><th>Status</th></tr></thead><tbody>' + list.map(function (o) {
+        var wa = 'https://wa.me/88' + String(o.phone).replace(/\D/g, '');
+        return '<tr><td><b>' + esc(o.id) + '</b><br><span class="muted" style="font-size:12.5px">' + esc(shortDate(o.date)) + '</span></td>' +
+          '<td><b>' + esc(o.name) + '</b><br><a href="tel:' + esc(o.phone) + '" style="color:var(--pink-d);font-weight:700">' + esc(o.phone) + '</a> &middot; <a href="' + esc(wa) + '" target="_blank" rel="noopener" style="color:#1a7f37;font-weight:700">WhatsApp</a><br><span style="font-size:13px">' + esc(o.address) + '</span>' + (o.note ? '<br><i class="muted" style="font-size:13px">Note: ' + esc(o.note) + '</i>' : '') + '</td>' +
+          '<td style="white-space:pre-line;font-size:13px">' + esc(o.items) + '</td><td class="n"><b>' + money(o.total) + '</b></td>' +
+          '<td><select class="in" data-os="' + esc(o.id) + '" style="width:auto;padding:6px 8px">' + opts(STS, o.status) + '</select></td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="muted">No orders here.</p>';
+    }).catch(fail);
+  };
+  $('oSt').addEventListener('change', load); $('oRef').onclick = load;
+  var tm; $('oQ').addEventListener('input', function () { clearTimeout(tm); tm = setTimeout(load, 300); });
+  $('oList').addEventListener('change', function (e) {
+    var t = e.target; if (!t.hasAttribute || !t.hasAttribute('data-os')) { return; }
+    call('setOrderStatus', { id: t.getAttribute('data-os'), status: t.value }).then(function () { toast('Order ' + t.getAttribute('data-os') + ' \u2192 ' + t.value, 'ok'); refreshOrderBadge(); }).catch(fail);
+  });
+  load();
 };
 
 /* ============================ QR LABELS =========================== */
