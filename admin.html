@@ -686,12 +686,13 @@ V.orders = function () {
   var STS = ['New', 'Confirmed', 'Delivered', 'Cancelled'];
   var load = function () {
     call('listOrders', { status: val('oSt'), q: val('oQ') }).then(function (list) {
+      ST.orderMap = {}; list.forEach(function (o) { ST.orderMap[o.id] = o; });
       $('oList').innerHTML = list.length ? '<div class="tw"><table><thead><tr><th>Order</th><th>Customer</th><th>Items</th><th class="n">Total</th><th>Status</th></tr></thead><tbody>' + list.map(function (o) {
         var wa = 'https://wa.me/88' + String(o.phone).replace(/\D/g, '');
         return '<tr><td><b>' + esc(o.id) + '</b><br><span class="muted" style="font-size:12.5px">' + esc(shortDate(o.date)) + '</span></td>' +
           '<td><b>' + esc(o.name) + '</b><br><a href="tel:' + esc(o.phone) + '" style="color:var(--pink-d);font-weight:700">' + esc(o.phone) + '</a> &middot; <a href="' + esc(wa) + '" target="_blank" rel="noopener" style="color:#1a7f37;font-weight:700">WhatsApp</a><br><span style="font-size:13px">' + esc(o.address) + '</span>' + (o.note ? '<br><i class="muted" style="font-size:13px">Note: ' + esc(o.note) + '</i>' : '') + '</td>' +
           '<td style="white-space:pre-line;font-size:13px">' + esc(o.items) + '</td><td class="n"><b>' + money(o.total) + '</b></td>' +
-          '<td><select class="in" data-os="' + esc(o.id) + '" style="width:auto;padding:6px 8px">' + opts(STS, o.status) + '</select></td></tr>';
+          '<td><select class="in" data-os="' + esc(o.id) + '" style="width:auto;padding:6px 8px">' + opts(STS, o.status) + '</select>' + (o.status === 'Confirmed' ? '<br><button class="btn sm gap" data-bill="' + esc(o.id) + '">\uD83E\uDDFE Bill now</button>' : '') + '</td></tr>';
       }).join('') + '</tbody></table></div>' : '<p class="muted">No orders here.</p>';
     }).catch(fail);
   };
@@ -699,10 +700,40 @@ V.orders = function () {
   var tm; $('oQ').addEventListener('input', function () { clearTimeout(tm); tm = setTimeout(load, 300); });
   $('oList').addEventListener('change', function (e) {
     var t = e.target; if (!t.hasAttribute || !t.hasAttribute('data-os')) { return; }
-    call('setOrderStatus', { id: t.getAttribute('data-os'), status: t.value }).then(function () { toast('Order ' + t.getAttribute('data-os') + ' \u2192 ' + t.value, 'ok'); refreshOrderBadge(); }).catch(fail);
+    var id = t.getAttribute('data-os'), st = t.value;
+    call('setOrderStatus', { id: id, status: st }).then(function () {
+      toast('Order ' + id + ' \u2192 ' + st, 'ok'); refreshOrderBadge();
+      if (st === 'Confirmed') { orderBill(ST.orderMap[id]); }
+    }).catch(fail);
   });
+  $('oList').addEventListener('click', function (e) { var b = e.target.closest('[data-bill]'); if (b) { orderBill(ST.orderMap[b.getAttribute('data-bill')]); } });
   load();
 };
+
+/** Popup shown when an online order is Confirmed: bill it right here (stock is reduced on "Complete sale"). */
+function orderBill(o) {
+  if (!o) { return; }
+  if (!o.lines || !o.lines.length) { toast('This older order has no item details. Add the items in New Sale by hand.', 'err'); return; }
+  var sub = 0; o.lines.forEach(function (l) { sub += l.qty * l.price; });
+  var rows = o.lines.map(function (l) { return '<tr><td>' + esc(l.name) + ' <span class="muted">' + esc(l.code) + '</span><br><span class="muted" style="font-size:12.5px">' + esc(l.color) + ' / ' + esc(l.size) + '</span></td><td class="n">' + l.qty + ' &times; ' + money(l.price) + '</td><td class="n"><b>' + money(l.qty * l.price) + '</b></td></tr>'; }).join('');
+  var body = '<div class="cinfo"><b>' + esc(o.name) + '</b> &middot; ' + esc(o.phone) + '<br>' + esc(o.address) + (o.note ? '<br><i>Note: ' + esc(o.note) + '</i>' : '') + '</div>' +
+    '<div class="tw gap"><table><thead><tr><th>Item</th><th class="n">Qty &times; price</th><th class="n">Total</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+    '<div class="row r2 gap"><div class="fld"><label>Discount</label><div class="flex" style="flex-wrap:nowrap"><select id="obT" class="in" style="width:86px"><option value="amount">' + esc(cur()) + '</option><option value="percent">%</option></select><input id="obD" class="in" inputmode="decimal" placeholder="0"></div></div>' +
+    '<div class="fld"><label>Payment</label><select id="obM" class="in">' + opts(METHODS) + '</select></div></div>' +
+    '<div id="obTot" class="gap"></div><div id="obErr" class="gap" style="color:var(--pink-d);font-weight:700"></div>' +
+    '<div class="hint gap">Pressing <b>Complete sale</b> saves the bill, reduces stock and marks this order Delivered. Press Later to bill it afterwards (Orders &rarr; Bill now).</div>';
+  var ov = openModal('Bill order ' + o.id, body, '<button class="btn ghost" data-l>Later</button><button class="btn red" data-go>Complete sale</button>', true);
+  var tot = function () { var dv = num(val('obD')), d = val('obT') === 'percent' ? r2(sub * dv / 100) : dv; if (d > sub) { d = sub; } $('obTot').innerHTML = '<div class="tot"><span>Subtotal</span><span>' + money(sub) + '</span></div>' + (d ? '<div class="tot"><span>Discount</span><span>-' + money(d) + '</span></div>' : '') + '<div class="tot grand"><span>Total</span><span>' + money(r2(sub - d)) + '</span></div>'; };
+  ['obT', 'obD'].forEach(function (i) { $(i).addEventListener('input', tot); }); tot();
+  ov.querySelector('[data-l]').onclick = function () { closeModal(ov); };
+  ov.querySelector('[data-go]').onclick = function () {
+    var b = this; b.disabled = true; b.textContent = 'Saving...'; $('obErr').textContent = '';
+    call('checkout', { orderId: o.id, items: o.lines.map(function (l) { var c = ''; return { sku: l.sku || skuOf(l), qty: l.qty, price: l.price }; }), discountType: val('obT'), discountValue: num(val('obD')), phone: o.phone, name: o.name, method: val('obM'), note: 'Online order' })
+      .then(function (r) { closeModal(ov); toast('Sale ' + r.receipt.invoice + ' saved. Order ' + o.id + ' delivered.', 'ok'); showReceipt(r.receipt, true); refreshOrderBadge(); if (ST.view === 'orders') { V.orders(); } })
+      .catch(function (e) { $('obErr').textContent = e.message; b.disabled = false; b.textContent = 'Complete sale'; });
+  };
+}
+function skuOf(l) { return [l.code, l.color, l.size].map(function (x) { return String(x).toUpperCase().replace(/[^A-Z0-9]+/g, ''); }).join('-'); }
 
 /* ============================ QR LABELS =========================== */
 var LABEL_SIZES = {
